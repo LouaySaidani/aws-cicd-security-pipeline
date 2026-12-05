@@ -294,7 +294,6 @@ Le README d'origine date de 2023 ; plusieurs étapes ne fonctionnaient plus en 2
 
 ## Crédits
 
-- Projet d'origine : [NotHarshhaa/DevOps-Projects – DevOps-Project-09](https://github.com/NotHarshhaa/DevOps-Projects/tree/master/DevOps-Project-09)
 - Application : [Aj7Ay/Netflix-clone](https://github.com/Aj7Ay/Netflix-clone)
 - Données des films : [TMDB](https://www.themoviedb.org/)
 
