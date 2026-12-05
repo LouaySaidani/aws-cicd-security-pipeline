@@ -1,0 +1,8 @@
+# Secrets et fichiers d'acces : ne jamais committer
+*.pem
+*.key
+.env
+*.env
+k8s-config.txt
+kubeconfig*
+*credentials*
