@@ -296,5 +296,3 @@ Le README d'origine date de 2023 ; plusieurs étapes ne fonctionnaient plus en 2
 
 - Application : [Aj7Ay/Netflix-clone](https://github.com/Aj7Ay/Netflix-clone)
 - Données des films : [TMDB](https://www.themoviedb.org/)
-
-Réalisé par **Louay Saidani**.
