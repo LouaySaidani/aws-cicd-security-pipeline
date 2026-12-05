@@ -2,7 +2,7 @@
 
 Pipeline DevSecOps complet qui construit, analyse, sécurise et déploie un clone de Netflix (React + TypeScript) sur AWS, avec supervision par Prometheus et Grafana et notification par e-mail à chaque build.
 
-Projet réalisé sur **3 instances EC2 t2.medium** dans un labo AWS de 3 heures, à partir du projet [DevOps-Project-09](https://github.com/NotHarshhaa/DevOps-Projects/blob/master/DevOps-Project-09/README.md), adapté et corrigé pour les versions d'outils de 2026.
+Projet réalisé sur **3 instances EC2 t2.medium** dans un labo AWS de 3 heures, à partir du projet, adapté et corrigé pour les versions d'outils de 2026.
 
 ![Jenkins](https://img.shields.io/badge/CI%2FCD-Jenkins-D24939?logo=jenkins&logoColor=white)
 ![SonarQube](https://img.shields.io/badge/Qualité-SonarQube-4E9BCD?logo=sonarqube&logoColor=white)
