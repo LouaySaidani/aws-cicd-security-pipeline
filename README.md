@@ -23,6 +23,7 @@ Projet réalisé sur **3 instances EC2 t2.medium** dans un labo AWS de 3 heures,
 - [Résultats](#résultats)
 - [Analyse de sécurité](#analyse-de-sécurité)
 - [Reproduire le projet](#reproduire-le-projet)
+- [Surveillance des instances et maîtrise des coûts](#surveillance-des-instances-et-maîtrise-des-coûts)
 - [Problèmes rencontrés et solutions](#problèmes-rencontrés-et-solutions)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Crédits](#crédits)
@@ -244,7 +245,95 @@ Repérer ces problèmes à chaque build, avant le déploiement, est précisémen
 9. **Grafana** (`http://IP_VM2:3000`) : ajouter la data source Prometheus (`http://localhost:9090`) et importer les dashboards 1860 et 9964.
 10. **Pipeline** : créer un job *Pipeline* avec le [`Jenkinsfile`](Jenkinsfile), remplacer `NOTIFY_EMAIL`, puis lancer **Build Now**.
 
-> Pense à **terminer les instances** et à **révoquer** le token Docker Hub et le mot de passe d'application Gmail à la fin.
+> À la fin, applique la procédure de [Surveillance des instances et maîtrise des coûts](#surveillance-des-instances-et-maîtrise-des-coûts) : aucune ressource ne doit rester active.
+
+---
+
+## Surveillance des instances et maîtrise des coûts
+
+Une instance t2.medium n'entre pas dans l'offre gratuite d'AWS, et un volume EBS est facturé même quand l'instance est arrêtée. Le projet suit donc un cycle de vie complet : **taguer → surveiller → arrêter ou terminer → vérifier → révoquer**.
+
+### 1. Taguer les ressources dès leur création
+
+Chaque ressource reçoit le tag `Project=netflix-cicd`, en plus de son nom (`jenkins`, `monitoring`, `k8s`). Les ressources du projet se retrouvent ainsi d'un seul filtre, dans la console comme en ligne de commande, et rien n'est oublié au nettoyage.
+
+```bash
+# Lister les instances du projet et leur état
+aws ec2 describe-instances \
+  --filters "Name=tag:Project,Values=netflix-cicd" \
+  --query "Reservations[].Instances[].[Tags[?Key=='Name']|[0].Value,InstanceId,State.Name,InstanceType]" \
+  --output table
+```
+
+### 2. Surveiller les instances pendant le projet
+
+| Niveau | Outil | Ce qui est surveillé |
+| --- | --- | --- |
+| Santé AWS | Console EC2 → *Status check* | `2/2 checks passed` : contrôles système (matériel AWS) et instance (OS) |
+| Ressources des VM | Prometheus + Node Exporter + Grafana (dashboard 1860) | CPU, RAM, disque, réseau, uptime de VM2 et VM3 |
+| Application CI/CD | Prometheus + plugin Jenkins + Grafana (dashboard 9964) | builds réussis ou échoués, file d'attente, exécuteurs, mémoire JVM |
+| Disponibilité | Prometheus → page *Targets* | chaque cible `UP` ; une cible `DOWN` signale une VM ou un service arrêté |
+| Mémoire de VM1 | `free -h`, swap de 4 Go | évite que Jenkins ou SonarQube soient tués par manque de RAM |
+| Coûts | AWS Budgets + Billing | alerte e-mail dès que la dépense dépasse un seuil |
+
+**Alerte de budget** (à créer une seule fois, avant de lancer les instances) : *Billing → Budgets → Create budget → Cost budget*, montant mensuel de 5 $, alerte par e-mail à 80 % et 100 %. Une dépense imprévue, comme une instance oubliée, est alors signalée immédiatement.
+
+### 3. Arrêter ou terminer : bien choisir
+
+| Action | Ce qui se passe | Coût restant | Quand l'utiliser |
+| --- | --- | --- | --- |
+| **Stop** (arrêter) | La VM s'éteint, le disque est conservé | Volume EBS facturé ; l'IP publique change au redémarrage | Pause courte, pour reprendre le projet plus tard |
+| **Terminate** (terminer) | La VM et son disque sont supprimés définitivement | Aucun (si *Delete on termination* est activé, c'est le cas par défaut) | Fin du projet |
+
+À la fin du projet, les instances sont **terminées**, pas seulement arrêtées.
+
+### 4. Procédure de nettoyage
+
+**Dans la console AWS :**
+
+1. **EC2 → Instances** : sélectionner `jenkins`, `monitoring` et `k8s` → *Instance state* → **Terminate instance**.
+2. **EC2 → Volumes** : supprimer tout volume resté à l'état `available`.
+3. **EC2 → Elastic IPs** : libérer toute adresse non associée (une Elastic IP inutilisée est facturée).
+4. **EC2 → Security Groups** : supprimer `devsecops-sg` une fois les instances terminées.
+5. **EC2 → Key Pairs** : supprimer la paire de clés si elle ne sert plus.
+
+**Ou en ligne de commande :**
+
+```bash
+# 1. Terminer toutes les instances du projet et attendre la fin
+IDS=$(aws ec2 describe-instances \
+  --filters "Name=tag:Project,Values=netflix-cicd" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+  --query "Reservations[].Instances[].InstanceId" --output text)
+aws ec2 terminate-instances --instance-ids $IDS
+aws ec2 wait instance-terminated --instance-ids $IDS
+
+# 2. Supprimer le Security Group et la paire de clés
+aws ec2 delete-security-group --group-name devsecops-sg
+aws ec2 delete-key-pair --key-name devsecops-key
+```
+
+### 5. Vérifier qu'il ne reste rien
+
+```bash
+# Aucune instance active
+aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+  --query "Reservations[].Instances[].InstanceId" --output text
+# Aucun volume orphelin
+aws ec2 describe-volumes --filters "Name=status,Values=available" --query "Volumes[].VolumeId" --output text
+# Aucune Elastic IP non associée
+aws ec2 describe-addresses --query "Addresses[?AssociationId==null].PublicIp" --output text
+```
+
+Les trois commandes doivent renvoyer une **sortie vide**. Dernière vérification dans *Billing → Bills* : aucune ligne EC2 ne doit continuer à augmenter les jours suivants.
+
+### 6. Révoquer les accès utilisés pendant le projet
+
+| Accès | Où le révoquer |
+| --- | --- |
+| Token Docker Hub | Docker Hub → *Account settings* → *Personal access tokens* → **Delete** |
+| Mot de passe d'application Gmail | Compte Google → *Sécurité* → *Mots de passe des applications* → **Supprimer** |
+| Clé API TMDB | themoviedb.org → *Settings* → *API* → régénérer la clé |
+| Tokens SonarQube et kubeconfig k3s | supprimés avec les instances |
 
 ---
 
